@@ -97,6 +97,18 @@ int main(void) {
   set_ad(0123);
   cpu_tick();
   CHECK(!addr_latched);
+  CHECK((PORTL & _AR_N) != 0);
+
+  reset_bus_state();
+  PING = _DOUT_N;
+  cpu_tick();
+  CHECK(!addr_latched);
+  set_ad(0100);
+  PING = _DIN_N | _DOUT_N;
+  cpu_tick();
+  CHECK(addr_latched);
+  CHECK(uP_ADDR == 0100);
+  CHECK((PORTL & _AR_N) == 0);
 
   reset_bus_state();
   address_phase(0164000);

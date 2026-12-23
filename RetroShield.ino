@@ -513,7 +513,7 @@ void cpu_tick(void) {
       boot_active = false;
     }
     bool address_phase = !IS_DIN_LOW() && !IS_DOUT_LOW();
-    if (!addr_latched && last_sync_n && address_phase) {
+    if (!addr_latched && address_phase) {
       uP_IN();
       asm volatile("nop\n\t" "nop\n\t");
       uP_ADDR = read_ad_bus();
@@ -575,7 +575,7 @@ void cpu_tick(void) {
     }
   }
   last_sync_n = sync_high;
-  if (sync_high) AR_N_HIGH();
+  if (sync_high || !addr_latched) AR_N_HIGH();
   else AR_N_LOW();
   CLCI_HIGH();
 }
@@ -615,6 +615,9 @@ void setup() {
 void dump_bus(void) {
   BusLogEntry snapshot[16];
   uint8_t sync_pin, ar_pin, din_pin, dout_pin, sel_pin, init_pin;
+  uint8_t latched_state, din_state, dout_state, boot_state, valid_state, last_sync_state;
+  uint16_t addr_state, data_state;
+  uint32_t idle_state;
   noInterrupts();
   sync_pin = IS_SYNC_LOW() ? 0 : 1;
   ar_pin = IS_AR_LOW() ? 0 : 1;
@@ -622,6 +625,15 @@ void dump_bus(void) {
   dout_pin = IS_DOUT_LOW() ? 0 : 1;
   sel_pin = IS_SEL_LOW() ? 0 : 1;
   init_pin = IS_INIT_LOW() ? 0 : 1;
+  latched_state = addr_latched ? 1 : 0;
+  din_state = din_active ? 1 : 0;
+  dout_state = dout_active ? 1 : 0;
+  boot_state = boot_active ? 1 : 0;
+  valid_state = address_valid ? 1 : 0;
+  last_sync_state = last_sync_n ? 1 : 0;
+  addr_state = uP_ADDR;
+  data_state = uP_DATA;
+  idle_state = idle_ticks;
   uint8_t start = bus_log_idx;
   for (int k = 0; k < 16; k++) {
     uint8_t idx = (start + k) & 15;
@@ -635,6 +647,12 @@ void dump_bus(void) {
   char line[120];
   snprintf(line, sizeof(line), "PIN: SYNC=%d AR=%d DIN=%d DOUT=%d SEL=%d INIT=%d",
            sync_pin, ar_pin, din_pin, dout_pin, sel_pin, init_pin);
+  Serial.println(line);
+  snprintf(line, sizeof(line), "STATE: LAT=%d DINact=%d DOUTact=%d BOOT=%d VALID=%d LSYNC=%d",
+           latched_state, din_state, dout_state, boot_state, valid_state, last_sync_state);
+  Serial.println(line);
+  snprintf(line, sizeof(line), "FSM: A=%06o D=%06o IDLE=%lu",
+           addr_state, data_state, (unsigned long)idle_state);
   Serial.println(line);
   for (int k = 0; k < 16; k++) {
     const char* tname = (snapshot[k].type == 1) ? "RD  " : (snapshot[k].type == 2) ? "WR  " : (snapshot[k].type == 3) ? "BOOT" : "ERR ";
