@@ -331,7 +331,9 @@ volatile uint16_t uP_DATA       = 0;
 volatile bool     addr_latched  = false;
 volatile bool     din_active    = false;
 volatile bool     dout_active   = false;
-#define BOOT_CONDITION_WORD 0165200
+volatile bool     boot_active   = false;
+volatile bool     address_valid = false;
+volatile bool     last_sync_n   = true;
 
 static inline void uP_IN(void) {
   ADDR_L_DIR = DIR_IN;
@@ -396,6 +398,9 @@ void uP_assert_reset(void) {
   addr_latched = false;
   din_active   = false;
   dout_active  = false;
+  boot_active  = false;
+  address_valid = false;
+  last_sync_n  = true;
   for (int i = 0; i < 32; i++) { CLCI_HIGH(); delayMicroseconds(5); CLCI_LOW(); delayMicroseconds(5); }
   DCLO_N_HIGH();
   for (int i = 0; i < 32; i++) { CLCI_HIGH(); delayMicroseconds(5); CLCI_LOW(); delayMicroseconds(5); }
@@ -432,6 +437,19 @@ void bus_write_word_or_byte(uint16_t addr, uint16_t data, bool is_byte) {
   }
 }
 
+bool bus_read_valid(uint16_t addr) {
+  uint16_t even_addr = addr & 0177776;
+  return even_addr <= RAM_END ||
+         (even_addr >= ROM_START && even_addr <= ROM_END) ||
+         (even_addr >= 0177560 && even_addr <= 0177566);
+}
+
+bool bus_write_valid(uint16_t addr) {
+  uint16_t even_addr = addr & 0177776;
+  return even_addr <= RAM_END ||
+         (even_addr >= 0177560 && even_addr <= 0177566);
+}
+
 void log_bus(uint8_t type, uint16_t addr, uint16_t data) {
   uint8_t i = bus_log_idx & 15;
   bus_log[i].type = type;
@@ -446,66 +464,108 @@ void log_bus(uint8_t type, uint16_t addr, uint16_t data) {
 void cpu_tick(void) {
   CLCI_LOW();
   bool active = false;
+  bool sync_high = (PING & _SYNC_N) != 0;
   if (IS_INIT_LOW()) {
     consoleSLU.reset();
   }
-  if (!IS_SYNC_LOW() && IS_SEL_LOW() && IS_DIN_LOW()) {
-    if (!din_active) {
-      uP_ADDR    = 0177777;
-      uP_DATA    = BOOT_CONDITION_WORD;
-      write_ad_bus(uP_DATA);
-      uP_OUT();
-      din_active = true;
-      log_bus(3, uP_ADDR, uP_DATA);
-      active = true;
-    }
-  }
-  else if (IS_SYNC_LOW()) {
-    if (!addr_latched) {
-      uP_IN();
-      asm volatile("nop\n\t" "nop\n\t");
-      uint16_t bus_now = read_ad_bus();
-      uP_ADDR = bus_now;
-      AR_N_LOW();
-      addr_latched = true;
-      active = true;
-    }
-    else if (IS_DIN_LOW()) {
-      if (!din_active) {
-        uP_DATA = bus_read_word(uP_ADDR);
+  if (sync_high) {
+    if (IS_SEL_LOW() && IS_DIN_LOW()) {
+      if (din_active || dout_active || addr_latched) {
+        RPLY_N_HIGH();
+        uP_IN();
+        din_active = false;
+        dout_active = false;
+        addr_latched = false;
+      }
+      if (!boot_active) {
+        uP_ADDR = 0177777;
+        uP_DATA = ODT_ROM[0];
         write_ad_bus(uP_DATA);
         uP_OUT();
-        RPLY_N_LOW();
-        din_active = true;
-        log_bus(1, uP_ADDR, uP_DATA);
-        active = true;
-      }
-    }
-    else if (IS_DOUT_LOW()) {
-      if (!dout_active) {
-        uP_IN();
-        asm volatile("nop\n\t" "nop\n\t");
-        uP_DATA = read_ad_bus();
-        bus_write_word_or_byte(uP_ADDR, uP_DATA, IS_WTBT_LOW());
-        RPLY_N_LOW();
-        dout_active = true;
-        log_bus(2, uP_ADDR, uP_DATA);
+        boot_active = true;
+        log_bus(3, uP_ADDR, uP_DATA);
         active = true;
       }
     }
     else {
-      if (din_active)  { RPLY_N_HIGH(); uP_IN(); din_active = false; }
-      if (dout_active) { RPLY_N_HIGH(); dout_active = false; }
+      if (boot_active || din_active || dout_active || addr_latched) {
+        RPLY_N_HIGH();
+        uP_IN();
+      }
+      boot_active = false;
+      din_active = false;
+      dout_active = false;
+      addr_latched = false;
+      address_valid = false;
     }
   }
   else {
-    if (din_active)   { RPLY_N_HIGH(); uP_IN(); din_active = false; }
-    if (dout_active)  { RPLY_N_HIGH(); dout_active = false; }
-    if (addr_latched) { AR_N_HIGH(); addr_latched = false; }
+    if (boot_active) {
+      RPLY_N_HIGH();
+      uP_IN();
+      boot_active = false;
+    }
+    bool address_phase = !IS_DIN_LOW() && !IS_DOUT_LOW();
+    if (!addr_latched && last_sync_n && address_phase) {
+      uP_IN();
+      asm volatile("nop\n\t" "nop\n\t");
+      uP_ADDR = read_ad_bus();
+      addr_latched = true;
+      active = true;
+    }
+    if (addr_latched) {
+      if (IS_DIN_LOW()) {
+        if (!din_active) {
+          din_active = true;
+          address_valid = bus_read_valid(uP_ADDR);
+          if (address_valid) {
+            uP_DATA = bus_read_word(uP_ADDR);
+            write_ad_bus(uP_DATA);
+            uP_OUT();
+            RPLY_N_LOW();
+            log_bus(1, uP_ADDR, uP_DATA);
+          }
+          else {
+            uP_IN();
+            RPLY_N_HIGH();
+            log_bus(4, uP_ADDR, 0);
+          }
+          active = true;
+        }
+      }
+      else if (IS_DOUT_LOW()) {
+        if (!dout_active) {
+          dout_active = true;
+          uP_IN();
+          asm volatile("nop\n\t" "nop\n\t");
+          uP_DATA = read_ad_bus();
+          address_valid = bus_write_valid(uP_ADDR);
+          if (address_valid) {
+            bus_write_word_or_byte(uP_ADDR, uP_DATA, IS_WTBT_LOW());
+            RPLY_N_LOW();
+            log_bus(2, uP_ADDR, uP_DATA);
+          }
+          else {
+            RPLY_N_HIGH();
+            log_bus(4, uP_ADDR, uP_DATA);
+          }
+          active = true;
+        }
+      }
+      else if (din_active || dout_active) {
+        RPLY_N_HIGH();
+        uP_IN();
+        din_active = false;
+        dout_active = false;
+      }
+    }
   }
   if (!active) {
     idle_ticks++;
   }
+  last_sync_n = sync_high;
+  if (sync_high) AR_N_HIGH();
+  else AR_N_LOW();
   CLCI_HIGH();
 }
 
@@ -570,7 +630,7 @@ void loop() {
     }
     interrupts();
     for (int k = 0; k < 16; k++) {
-      const char* tname = (snapshot[k].type == 1) ? "RD  " : (snapshot[k].type == 2) ? "WR  " : "BOOT";
+      const char* tname = (snapshot[k].type == 1) ? "RD  " : (snapshot[k].type == 2) ? "WR  " : (snapshot[k].type == 3) ? "BOOT" : "ERR ";
       snprintf(line, sizeof(line), "%2d: [%s] SEL=%d A=%06o D=%06o",
                k, tname, snapshot[k].sel, snapshot[k].addr, snapshot[k].data);
       Serial.println(line);

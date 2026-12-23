@@ -34,6 +34,9 @@ static void reset_bus_state(void) {
   addr_latched = false;
   din_active = false;
   dout_active = false;
+  boot_active = false;
+  address_valid = false;
+  last_sync_n = true;
   uP_ADDR = 0;
   uP_DATA = 0;
   bus_log_idx = 0;
@@ -74,12 +77,43 @@ int main(void) {
   set_ad(0102);
   cpu_tick();
   CHECK(RAM[0100 >> 1] == 0102);
+  CHECK((PORTL & _RPLY_N) == 0);
 
   reset_bus_state();
   address_phase(0);
   PING = _DOUT_N;
   cpu_tick();
   CHECK(uP_DATA == 0165200);
+  CHECK((PORTL & _RPLY_N) == 0);
+
+  reset_bus_state();
+  PING = _DOUT_N;
+  set_ad(0123);
+  cpu_tick();
+  CHECK(!addr_latched);
+
+  reset_bus_state();
+  address_phase(0164000);
+  PING = _DOUT_N;
+  cpu_tick();
+  CHECK((PORTL & _RPLY_N) != 0);
+  CHECK(bus_log[(bus_log_idx - 1) & 15].type == 4);
+
+  reset_bus_state();
+  address_phase(ROM_START);
+  PING = _DIN_N;
+  set_ad(0123);
+  cpu_tick();
+  CHECK((PORTL & _RPLY_N) != 0);
+  CHECK(bus_log[(bus_log_idx - 1) & 15].type == 4);
+
+  reset_bus_state();
+  PINL &= ~_SEL_N;
+  PING = _SYNC_N | _DOUT_N;
+  cpu_tick();
+  CHECK(boot_active);
+  CHECK(uP_DATA == ODT_ROM[0]);
+  CHECK((PORTL & _RPLY_N) != 0);
 
   puts("bus host tests: OK");
   return 0;
