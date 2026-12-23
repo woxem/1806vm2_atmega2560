@@ -513,8 +513,7 @@ void cpu_tick(void) {
       uP_IN();
       boot_active = false;
     }
-    bool address_phase = !IS_DIN_LOW() && !IS_DOUT_LOW();
-    if (!addr_latched && address_phase) {
+    if (!addr_latched) {
       uP_IN();
       asm volatile("nop\n\t" "nop\n\t");
       uP_ADDR = read_ad_bus();

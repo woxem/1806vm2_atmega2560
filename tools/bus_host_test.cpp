@@ -100,13 +100,18 @@ int main(void) {
   PING = _DOUT_N;
   set_ad(0123);
   cpu_tick();
+  CHECK(addr_latched);
+  CHECK(uP_ADDR == 0123);
+  CHECK((PORTL & _AR_N) == 0);
+
+  reset_bus_state();
+  PING = _SYNC_N | _DIN_N | _DOUT_N;
+  cpu_tick();
   CHECK(!addr_latched);
   CHECK((PORTL & _AR_N) != 0);
 
   reset_bus_state();
-  PING = _DOUT_N;
-  cpu_tick();
-  CHECK(!addr_latched);
+  last_sync_n = false;
   set_ad(0100);
   PING = _DIN_N | _DOUT_N;
   cpu_tick();
