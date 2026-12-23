@@ -118,23 +118,25 @@ int main(void) {
   address_phase(0164000);
   PING = _DOUT_N;
   cpu_tick();
-  CHECK((PORTL & _RPLY_N) != 0);
-  CHECK(bus_log[(bus_log_idx - 1) & 15].type == 4);
+  CHECK((PORTL & _RPLY_N) == 0);
+  CHECK(bus_log[(bus_log_idx - 1) & 15].type == 1);
+  CHECK(!address_valid);
 
   reset_bus_state();
   address_phase(ROM_START);
   PING = _DIN_N;
   set_ad(0123);
   cpu_tick();
-  CHECK((PORTL & _RPLY_N) != 0);
-  CHECK(bus_log[(bus_log_idx - 1) & 15].type == 4);
+  CHECK((PORTL & _RPLY_N) == 0);
+  CHECK(bus_log[(bus_log_idx - 1) & 15].type == 2);
+  CHECK(!address_valid);
 
   reset_bus_state();
   PINL &= ~_SEL_N;
   PING = _SYNC_N | _DOUT_N;
   cpu_tick();
   CHECK(boot_active);
-  CHECK(uP_DATA == ODT_ROM[0]);
+  CHECK(uP_DATA == BOOT_CONDITION_WORD);
   CHECK((PORTL & _RPLY_N) != 0);
 
   reset_bus_state();
@@ -149,7 +151,8 @@ int main(void) {
 
   address_phase(0100);
   CHECK(addr_latched);
-  PING = _DOUT_N;
+  RAM[0100 >> 1] = 0;
+  PING = _DIN_N;
   set_ad(0102);
   cpu_tick();
   CHECK(RAM[0100 >> 1] == 0102);

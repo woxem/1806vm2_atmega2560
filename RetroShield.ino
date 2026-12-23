@@ -338,6 +338,7 @@ volatile bool     dout_active   = false;
 volatile bool     boot_active   = false;
 volatile bool     address_valid = false;
 volatile bool     last_sync_n   = true;
+#define BOOT_CONDITION_WORD 0165010
 
 static inline void uP_IN(void) {
   ADDR_L_DIR = DIR_IN;
@@ -469,7 +470,7 @@ void log_bus(uint8_t type, uint16_t addr, uint16_t data) {
 }
 
 void cpu_tick(void) {
-  CLCI_LOW();
+  CLCI_HIGH();
   bool active = false;
   bool sync_high = (PING & _SYNC_N) != 0;
   if (IS_INIT_LOW()) {
@@ -486,7 +487,7 @@ void cpu_tick(void) {
       }
       if (!boot_active) {
         uP_ADDR = 0177777;
-        uP_DATA = ODT_ROM[0];
+        uP_DATA = BOOT_CONDITION_WORD;
         write_ad_bus(uP_DATA);
         uP_OUT();
         boot_active = true;
@@ -525,18 +526,11 @@ void cpu_tick(void) {
         if (!din_active) {
           din_active = true;
           address_valid = bus_read_valid(uP_ADDR);
-          if (address_valid) {
-            uP_DATA = bus_read_word(uP_ADDR);
-            write_ad_bus(uP_DATA);
-            uP_OUT();
-            RPLY_N_LOW();
-            log_bus(1, uP_ADDR, uP_DATA);
-          }
-          else {
-            uP_IN();
-            RPLY_N_HIGH();
-            log_bus(4, uP_ADDR, 0);
-          }
+          uP_DATA = bus_read_word(uP_ADDR);
+          write_ad_bus(uP_DATA);
+          uP_OUT();
+          RPLY_N_LOW();
+          log_bus(1, uP_ADDR, uP_DATA);
           active = true;
         }
       }
@@ -547,15 +541,9 @@ void cpu_tick(void) {
           asm volatile("nop\n\t" "nop\n\t");
           uP_DATA = read_ad_bus();
           address_valid = bus_write_valid(uP_ADDR);
-          if (address_valid) {
-            bus_write_word_or_byte(uP_ADDR, uP_DATA, IS_WTBT_LOW());
-            RPLY_N_LOW();
-            log_bus(2, uP_ADDR, uP_DATA);
-          }
-          else {
-            RPLY_N_HIGH();
-            log_bus(4, uP_ADDR, uP_DATA);
-          }
+          bus_write_word_or_byte(uP_ADDR, uP_DATA, IS_WTBT_LOW());
+          RPLY_N_LOW();
+          log_bus(2, uP_ADDR, uP_DATA);
           active = true;
         }
       }
@@ -577,7 +565,7 @@ void cpu_tick(void) {
   last_sync_n = sync_high;
   if (sync_high || !addr_latched) AR_N_HIGH();
   else AR_N_LOW();
-  CLCI_HIGH();
+  CLCI_LOW();
 }
 
 // Timer1 tick: F_CPU / (64 * (OCR1A + 1)). 24 -> 10 kHz at 16 MHz.
