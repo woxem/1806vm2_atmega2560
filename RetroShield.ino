@@ -322,10 +322,14 @@ struct BusLogEntry {
   uint16_t addr;
   uint16_t data;
 };
+#define BUS_IDLE_LIMIT 16000UL
 volatile BusLogEntry bus_log[16];
 volatile uint8_t     bus_log_idx = 0;
 volatile uint32_t    idle_ticks  = 0;
 volatile bool        hang_dumped = false;
+volatile bool        diag_pending = false;
+volatile bool        diag_dump_request = false;
+volatile bool        diag_restart_request = false;
 volatile uint16_t uP_ADDR       = 0;
 volatile uint16_t uP_DATA       = 0;
 volatile bool     addr_latched  = false;
@@ -401,6 +405,9 @@ void uP_assert_reset(void) {
   boot_active  = false;
   address_valid = false;
   last_sync_n  = true;
+  idle_ticks   = 0;
+  hang_dumped  = false;
+  diag_pending = false;
   for (int i = 0; i < 32; i++) { CLCI_HIGH(); delayMicroseconds(5); CLCI_LOW(); delayMicroseconds(5); }
   DCLO_N_HIGH();
   for (int i = 0; i < 32; i++) { CLCI_HIGH(); delayMicroseconds(5); CLCI_LOW(); delayMicroseconds(5); }
@@ -562,6 +569,11 @@ void cpu_tick(void) {
   }
   if (!active) {
     idle_ticks++;
+    if (idle_ticks > BUS_IDLE_LIMIT && !hang_dumped) {
+      hang_dumped = true;
+      diag_pending = true;
+      TIMSK1 &= ~(1 << OCIE1A);
+    }
   }
   last_sync_n = sync_high;
   if (sync_high) AR_N_HIGH();
@@ -601,39 +613,72 @@ void setup() {
   setup_timer1();
 }
 
+void dump_bus(void) {
+  BusLogEntry snapshot[16];
+  uint8_t sync_pin, ar_pin, din_pin, dout_pin, sel_pin, init_pin;
+  noInterrupts();
+  sync_pin = IS_SYNC_LOW() ? 0 : 1;
+  ar_pin = IS_AR_LOW() ? 0 : 1;
+  din_pin = IS_DIN_LOW() ? 0 : 1;
+  dout_pin = IS_DOUT_LOW() ? 0 : 1;
+  sel_pin = IS_SEL_LOW() ? 0 : 1;
+  init_pin = IS_INIT_LOW() ? 0 : 1;
+  uint8_t start = bus_log_idx;
+  for (int k = 0; k < 16; k++) {
+    uint8_t idx = (start + k) & 15;
+    snapshot[k].type = bus_log[idx].type;
+    snapshot[k].sel = bus_log[idx].sel;
+    snapshot[k].addr = bus_log[idx].addr;
+    snapshot[k].data = bus_log[idx].data;
+  }
+  interrupts();
+  Serial.println(F("\r\n--- BUS HALT / STALL DETECTED ---"));
+  char line[120];
+  snprintf(line, sizeof(line), "PIN: SYNC=%d AR=%d DIN=%d DOUT=%d SEL=%d INIT=%d",
+           sync_pin, ar_pin, din_pin, dout_pin, sel_pin, init_pin);
+  Serial.println(line);
+  for (int k = 0; k < 16; k++) {
+    const char* tname = (snapshot[k].type == 1) ? "RD  " : (snapshot[k].type == 2) ? "WR  " : (snapshot[k].type == 3) ? "BOOT" : "ERR ";
+    snprintf(line, sizeof(line), "%2d: [%s] SEL=%d A=%06o D=%06o",
+             k, tname, snapshot[k].sel, snapshot[k].addr, snapshot[k].data);
+    Serial.println(line);
+  }
+}
+
+void poll_diag_serial(void) {
+  while (Serial.available() > 0) {
+    char c = Serial.read();
+    if (c == 'D' || c == 'd' || c == '?') diag_dump_request = true;
+    else if (c == 'R' || c == 'r') diag_restart_request = true;
+  }
+}
+
+void restart_diag_bus(void) {
+  noInterrupts();
+  TIMSK1 &= ~(1 << OCIE1A);
+  interrupts();
+  uP_assert_reset();
+  noInterrupts();
+  bus_log_idx = 0;
+  idle_ticks = 0;
+  hang_dumped = false;
+  diag_pending = false;
+  TCNT1 = 0;
+  TIMSK1 |= (1 << OCIE1A);
+  interrupts();
+}
+
 void loop() {
   consoleSLU.event();
-
+  poll_diag_serial();
+  bool do_dump, do_restart;
   noInterrupts();
-  uint32_t idle = idle_ticks;
-  bool dumped   = hang_dumped;
-  if (idle > 16000 && !dumped) hang_dumped = true;
+  do_dump = diag_pending || diag_dump_request;
+  do_restart = diag_restart_request;
+  diag_pending = false;
+  diag_dump_request = false;
+  diag_restart_request = false;
   interrupts();
-
-  if (idle > 16000 && !dumped) {
-    Serial.println(F("\r\n--- BUS HALT / STALL DETECTED ---"));
-    char line[120];
-    snprintf(line, sizeof(line), "PIN: SYNC=%d AR=%d DIN=%d DOUT=%d SEL=%d INIT=%d",
-             IS_SYNC_LOW() ? 0 : 1, IS_AR_LOW() ? 0 : 1,
-             IS_DIN_LOW() ? 0 : 1, IS_DOUT_LOW() ? 0 : 1,
-             IS_SEL_LOW() ? 0 : 1, IS_INIT_LOW() ? 0 : 1);
-    Serial.println(line);
-    BusLogEntry snapshot[16];
-    noInterrupts();
-    uint8_t start = bus_log_idx;
-    for (int k = 0; k < 16; k++) {
-      uint8_t idx = (start + k) & 15;
-      snapshot[k].type = bus_log[idx].type;
-      snapshot[k].sel = bus_log[idx].sel;
-      snapshot[k].addr = bus_log[idx].addr;
-      snapshot[k].data = bus_log[idx].data;
-    }
-    interrupts();
-    for (int k = 0; k < 16; k++) {
-      const char* tname = (snapshot[k].type == 1) ? "RD  " : (snapshot[k].type == 2) ? "WR  " : (snapshot[k].type == 3) ? "BOOT" : "ERR ";
-      snprintf(line, sizeof(line), "%2d: [%s] SEL=%d A=%06o D=%06o",
-               k, tname, snapshot[k].sel, snapshot[k].addr, snapshot[k].data);
-      Serial.println(line);
-    }
-  }
+  if (do_restart) restart_diag_bus();
+  else if (do_dump) dump_bus();
 }

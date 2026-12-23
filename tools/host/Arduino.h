@@ -16,6 +16,10 @@ extern uint16_t TCNT1,OCR1A;
 #define interrupts()
 void delayMicroseconds(unsigned int);
 struct SerialClass {
+  const char* input;
+  int input_pos;
+  SerialClass() : input(0), input_pos(0) {}
+  void set_input(const char* s) { input = s; input_pos = 0; }
   void begin(unsigned long, int = 0);
   int available();
   int read();

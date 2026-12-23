@@ -8,13 +8,14 @@ uint8_t PORTL, PINL, DDRL, PORTB, PINB, DDRB, PORTG, PING, DDRG;
 uint8_t TCCR1A, TCCR1B, TIMSK1;
 uint16_t TCNT1, OCR1A;
 SerialClass Serial, Serial1, Serial2, Serial3;
+int serial_print_count = 0;
 
 void SerialClass::begin(unsigned long, int) {}
-int SerialClass::available() { return 0; }
-int SerialClass::read() { return -1; }
+int SerialClass::available() { return input ? (int)strlen(input + input_pos) : 0; }
+int SerialClass::read() { return input && input[input_pos] ? (uint8_t)input[input_pos++] : -1; }
 int SerialClass::availableForWrite() { return 0; }
 size_t SerialClass::write(uint8_t) { return 1; }
-void SerialClass::println(const char*) {}
+void SerialClass::println(const char*) { serial_print_count++; }
 void delayMicroseconds(unsigned int) {}
 
 #include "../RetroShield.ino"
@@ -42,6 +43,11 @@ static void reset_bus_state(void) {
   bus_log_idx = 0;
   idle_ticks = 0;
   hang_dumped = false;
+  diag_pending = false;
+  diag_dump_request = false;
+  diag_restart_request = false;
+  TIMSK1 = (1 << OCIE1A);
+  Serial.set_input(0);
   AR_N_HIGH();
   RPLY_N_HIGH();
   uP_IN();
@@ -114,6 +120,26 @@ int main(void) {
   CHECK(boot_active);
   CHECK(uP_DATA == ODT_ROM[0]);
   CHECK((PORTL & _RPLY_N) != 0);
+
+  reset_bus_state();
+  idle_ticks = BUS_IDLE_LIMIT;
+  cpu_tick();
+  CHECK(diag_pending);
+  CHECK((TIMSK1 & (1 << OCIE1A)) == 0);
+  int before = serial_print_count;
+  loop();
+  CHECK(!diag_pending);
+  CHECK(serial_print_count > before);
+
+  Serial.set_input("D");
+  before = serial_print_count;
+  loop();
+  CHECK(serial_print_count > before);
+
+  Serial.set_input("R");
+  loop();
+  CHECK((TIMSK1 & (1 << OCIE1A)) != 0);
+  CHECK(!hang_dumped);
 
   puts("bus host tests: OK");
   return 0;
