@@ -98,6 +98,26 @@ def check_psw_indirect():
     assert m.read_word(N.ODT_IS_REG) == 0
 
 
+def check_open_from_cell():
+    for keys, address, expected in (
+        (b'400/2/', 0o2, b'2/000600'),
+        (b'400/0/', 0, b'0/165200'),
+    ):
+        m, err = boot(keys)
+        assert err is None, (keys, err)
+        assert expected in output(m), (keys, output(m))
+        assert m.read_word(N.ODT_CUR_ADDR) == address, (keys, oct(m.read_word(N.ODT_CUR_ADDR)))
+
+    m, err = boot(b'400/111111\r400/')
+    assert err is None, err
+    assert b'400/111111' in output(m), output(m)
+    assert m.read_word(0o400) == 0o111111
+
+    m, err = boot(b'400//')
+    assert err is None, err
+    assert b'400/000000 /000000' in output(m), output(m)
+
+
 def check_rom_layout():
     rom, _ = N.build()
     assert len(rom) == 768
@@ -126,6 +146,7 @@ def main():
     check_invalid_cell()
     check_lf_suppression()
     check_psw_indirect()
+    check_open_from_cell()
     check_rom_layout()
     print('ODT regression tests: OK')
 
