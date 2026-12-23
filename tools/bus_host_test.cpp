@@ -64,9 +64,9 @@ static void address_phase(uint16_t address) {
 int main(void) {
   init_memory();
   setup_timer1();
-  CHECK(OCR1A == 24);
+  CHECK(OCR1A == 19);
   CHECK((TCCR1B & (1 << CS11)) != 0);
-  CHECK((TCCR1B & (1 << CS10)) != 0);
+  CHECK((TCCR1B & (1 << CS10)) == 0);
 
   reset_bus_state();
   address_phase(0);

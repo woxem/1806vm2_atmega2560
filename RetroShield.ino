@@ -570,12 +570,12 @@ void cpu_tick(void) {
   CLCI_LOW();
 }
 
-// Timer1 tick: F_CPU / (64 * (OCR1A + 1)). 24 -> 10 kHz at 16 MHz.
+// Timer1 tick: F_CPU / (8 * (OCR1A + 1)). 19 -> 100 kHz at 16 MHz.
 // NOTE: a real UNIBUS cycle is ~1 us or less; if the shield is attached to
 // a real LSI-11 backplane this software state machine is too slow and the
 // bus interface must be done in hardware (CPLD/FPGA). This setting is for
 // a slow test bench only.
-#define BUS_TIMER_OCR1A 24
+#define BUS_TIMER_OCR1A 19
 
 void setup_timer1(void) {
   noInterrupts();
@@ -583,7 +583,7 @@ void setup_timer1(void) {
   TCCR1B = 0;
   TCNT1  = 0;
   OCR1A  = BUS_TIMER_OCR1A;
-  TCCR1B |= (1 << WGM12) | (1 << CS11) | (1 << CS10);
+  TCCR1B |= (1 << WGM12) | (1 << CS11);
   TIMSK1 |= (1 << OCIE1A);
   interrupts();
 }
