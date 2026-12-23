@@ -572,7 +572,6 @@ void cpu_tick(void) {
     if (idle_ticks > BUS_IDLE_LIMIT && !hang_dumped) {
       hang_dumped = true;
       diag_pending = true;
-      TIMSK1 &= ~(1 << OCIE1A);
     }
   }
   last_sync_n = sync_high;

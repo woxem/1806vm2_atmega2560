@@ -125,11 +125,19 @@ int main(void) {
   idle_ticks = BUS_IDLE_LIMIT;
   cpu_tick();
   CHECK(diag_pending);
-  CHECK((TIMSK1 & (1 << OCIE1A)) == 0);
+  CHECK((TIMSK1 & (1 << OCIE1A)) != 0);
   int before = serial_print_count;
   loop();
   CHECK(!diag_pending);
   CHECK(serial_print_count > before);
+
+  address_phase(0100);
+  CHECK(addr_latched);
+  PING = _DOUT_N;
+  set_ad(0102);
+  cpu_tick();
+  CHECK(RAM[0100 >> 1] == 0102);
+  CHECK((TIMSK1 & (1 << OCIE1A)) != 0);
 
   Serial.set_input("D");
   before = serial_print_count;
