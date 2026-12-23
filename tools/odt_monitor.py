@@ -21,6 +21,7 @@ ODT_CUR_ADDR = 0o7722
 ODT_IS_REG = 0o7724
 ODT_LAST_CH = 0o7726
 ODT_LAST_PTR = 0o7730
+ODT_ENTRY_FLAG = 0o7732
 ODT_SYS_SP = 0o7700          # monitor stack base (grows down)
 
 CONST = dict(globals())
@@ -31,6 +32,8 @@ ADDR_PUTC = 0o167400
 ADDR_GETC = 0o167420
 ADDR_PRTOCT = 0o167600
 ADDR_BANNER = 0o167700
+ADDR_HALT_ENTRY = 0o165040
+ADDR_HALT_SHOW = 0o165100
 
 REGN = {'R0': 0, 'R1': 1, 'R2': 2, 'R3': 3, 'R4': 4, 'R5': 5, 'SP': 6, 'PC': 7}
 
@@ -282,6 +285,8 @@ def monitor_prog():
         I('BR', 'have_ctx'),
         L('use_default'),
         I('MOV', '#0o776', '@#ODT_SP'),
+        I('TST', '@#ODT_ENTRY_FLAG'),
+        I('BNE', 'have_ctx'),
         I('MOV', '#0o1000', '@#ODT_PC'),
         I('MOV', '#0o200', '@#ODT_PSW'),
         L('have_ctx'),
@@ -292,6 +297,10 @@ def monitor_prog():
         I('MOV', 'R2', '@#ODT_LAST_PTR'),
         I('CLR', '@#ODT_IS_REG'),
         I('CLR', '@#ODT_LAST_CH'),
+        I('TST', '@#ODT_ENTRY_FLAG'),
+        I('BEQ', 'banner_start'),
+        I('JMP', '@#halt_show'),
+        L('banner_start'),
         I('MOV', '#banner', 'R1'),
         L('banner_loop'),
         I('MOVB', '(R1)+', 'R0'),
@@ -648,6 +657,23 @@ def subroutines():
     return p
 
 
+def halt_stub_prog():
+    return [L('halt_entry'),
+            I('MOV', '#1', '@#ODT_ENTRY_FLAG'),
+            I('JMP', '@#entry')]
+
+
+def halt_handler_prog():
+    return [L('halt_show'),
+            I('CLR', '@#ODT_ENTRY_FLAG'),
+            I('MOV', '#13', 'R0'), I('JSR', 'PC', '@#putc'),
+            I('MOV', '#0o12', 'R0'), I('JSR', 'PC', '@#putc'),
+            I('MOV', '@#ODT_PC', 'R2'), I('JSR', 'PC', '@#prtoct'),
+            I('MOV', '#13', 'R0'), I('JSR', 'PC', '@#putc'),
+            I('MOV', '#0o12', 'R0'), I('JSR', 'PC', '@#putc'),
+            I('JMP', '@#prompt')]
+
+
 def build():
     fixed = {
         'putc': (ADDR_PUTC - ROM_START) // 2,
@@ -655,6 +681,8 @@ def build():
         'getc_wait': (ADDR_GETC - ROM_START) // 2,
         'prtoct': (ADDR_PRTOCT - ROM_START) // 2,
         'banner': (ADDR_BANNER - ROM_START) // 2,
+        'halt_entry': (ADDR_HALT_ENTRY - ROM_START) // 2,
+        'halt_show': (ADDR_HALT_SHOW - ROM_START) // 2,
     }
     main = fix_branches(monitor_prog(), MAIN_START)
     words, labels = assemble(main, fixed, base=MAIN_START)
@@ -669,8 +697,19 @@ def build():
     base = (MAIN_START - ROM_START) // 2
     put(rom, 0, [MAIN_START, 0o600, MAIN_START, 0o600, MAIN_START, 0o600])
     halt = (HALT_VECTOR - ROM_START) // 2
-    put(rom, halt, [MAIN_START, 0o600])
+    put(rom, halt, [ADDR_HALT_ENTRY, 0o600])
     put(rom, base, words)
+    handler_fixed = dict(fixed)
+    handler_fixed['prompt'] = labels['prompt']
+    handler_fixed['entry'] = labels['entry']
+    halt_stub = halt_stub_prog()
+    stub_words, _ = assemble(fix_branches(halt_stub, ADDR_HALT_ENTRY),
+                             handler_fixed, base=ADDR_HALT_ENTRY)
+    put(rom, (ADDR_HALT_ENTRY - ROM_START) // 2, stub_words)
+    halt_handler = halt_handler_prog()
+    handler_words, _ = assemble(fix_branches(halt_handler, ADDR_HALT_SHOW),
+                                handler_fixed, base=ADDR_HALT_SHOW)
+    put(rom, (ADDR_HALT_SHOW - ROM_START) // 2, handler_words)
     sub = subroutines()
     rom_sub = [0] * ROM_WORDS
     for name, addr in [('putc', ADDR_PUTC), ('getc', ADDR_GETC), ('prtoct', ADDR_PRTOCT)]:
@@ -699,7 +738,7 @@ def init_memory():
     setw(0o0, MAIN_START); setw(0o2, 0o600)
     setw(0o4, MAIN_START); setw(0o6, 0o600)
     setw(0o10, MAIN_START); setw(0o12, 0o600)
-    setw(0o170, MAIN_START); setw(0o172, 0o600)
+    setw(0o170, ADDR_HALT_ENTRY); setw(0o172, 0o600)
     # test program at 001000: print '!' and HALT
     setw(0o1000, 0o105737); setw(0o1002, 0o177564)
     setw(0o1004, 0o100375)

@@ -103,16 +103,21 @@ def check_rom_layout():
     assert len(rom) == 768
     assert N.ROM_START + 2 * len(rom) - 2 == 0o167776
     assert max(i for i, word in enumerate(rom) if word) < len(rom)
-    for addr in (0, 4, 0o10, N.HALT_VECTOR):
+    for addr in (0, 4, 0o10):
         index = (addr - N.ROM_START) // 2 if addr >= N.ROM_START else addr // 2
         assert rom[index] == N.MAIN_START, oct(addr)
         assert rom[index + 1] == 0o600, oct(addr + 2)
+    index = (N.HALT_VECTOR - N.ROM_START) // 2
+    assert rom[index] == N.ADDR_HALT_ENTRY, oct(N.HALT_VECTOR)
+    assert rom[index + 1] == 0o600, oct(N.HALT_VECTOR + 2)
     for addr in (N.ADDR_PUTC, N.ADDR_GETC, N.ADDR_PRTOCT, N.ADDR_BANNER):
         assert rom[(addr - N.ROM_START) // 2] != 0, oct(addr)
     ram = N.init_memory()
-    for addr in (0, 4, 0o10, 0o170):
+    for addr in (0, 4, 0o10):
         assert ram[addr // 2] == N.MAIN_START, oct(addr)
         assert ram[(addr + 2) // 2] == 0o600, oct(addr + 2)
+    assert ram[0o170 // 2] == N.ADDR_HALT_ENTRY, oct(0o170)
+    assert ram[(0o170 + 2) // 2] == 0o600, oct(0o172)
 
 
 def main():

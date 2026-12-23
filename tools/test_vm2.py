@@ -39,6 +39,25 @@ def check_entry_context():
     assert m.read_word(N.ODT_SP) == 0o776
 
 
+def check_halt_entry():
+    rom, _ = N.build()
+    m = Machine()
+    m.load_image(0, N.init_memory())
+    m.load_image(N.ROM_START, rom)
+    m.R[6] = 0
+    m.R[7] = N.ADDR_HALT_ENTRY
+    m.PSW = 0o600
+    m.cpc = 0o402
+    m.cpsw = 0o600
+    m.run(20000)
+    out = bytes(m.tx_buffer)
+    assert b'000402' in out, out
+    assert b'H1806VM2 ODT' not in out, out
+    assert bytes([12]) not in out, out
+    assert m.read_word(N.ODT_PC) == 0o402
+    assert m.read_word(N.ODT_ENTRY_FLAG) == 0
+
+
 def check_rti_h_bit():
     m = Machine()
     m.load_word(0o1000, 0o2)
@@ -66,6 +85,7 @@ def check_rti_h_bit():
 def main():
     check_go()
     check_entry_context()
+    check_halt_entry()
     check_rti_h_bit()
     print('VM2 context/GO/RTI tests: OK')
 
