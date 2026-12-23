@@ -64,7 +64,7 @@ static void address_phase(uint16_t address) {
 int main(void) {
   init_memory();
   setup_timer1();
-  CHECK(OCR1A == 19);
+  CHECK(OCR1A == 39);
   CHECK((TCCR1B & (1 << CS11)) != 0);
   CHECK((TCCR1B & (1 << CS10)) == 0);
 
