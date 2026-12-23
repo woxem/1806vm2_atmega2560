@@ -9,6 +9,7 @@ extern uint8_t TCCR1A,TCCR1B,TIMSK1;
 extern uint16_t TCNT1,OCR1A;
 #define WGM12 3
 #define CS10 0
+#define CS11 1
 #define OCIE1A 1
 #define TIMER1_COMPA_vect 0
 #define ISR(v) void isr_##v()
