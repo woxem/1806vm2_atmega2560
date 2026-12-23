@@ -118,6 +118,26 @@ def check_open_from_cell():
     assert b'400/000000 /000000' in output(m), output(m)
 
 
+def check_nxm():
+    for address in (0o14000, 0o164000, 0o170000, 0o177570):
+        keys = ('%06o/' % address).encode()
+        m, err = boot(keys)
+        assert err is None, (keys, err)
+        out = output(m)
+        assert keys + b'?\r\n@' in out, (keys, out)
+        assert m.read_word(N.ODT_CUR_ADDR) == address
+
+    m, err = boot(b'13776/123\r13776/\r')
+    assert err is None, err
+    assert b'13776/000123' in output(m), output(m)
+    assert m.read_word(0o13776) == 0o123
+
+    m, err = boot(b'165200/123\r')
+    assert err is None, err
+    assert b'123?' in output(m), output(m)
+    assert m.read_word(N.ROM_START) == N.MAIN_START
+
+
 def check_rom_layout():
     rom, _ = N.build()
     assert len(rom) == 768
@@ -147,6 +167,7 @@ def main():
     check_lf_suppression()
     check_psw_indirect()
     check_open_from_cell()
+    check_nxm()
     check_rom_layout()
     print('ODT regression tests: OK')
 

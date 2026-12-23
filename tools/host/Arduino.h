@@ -4,6 +4,8 @@
 #include <string.h>
 #define SERIAL_8N1 0
 #define F(x) x
+#define PROGMEM
+#define pgm_read_word(address) (*(const uint16_t *)(address))
 extern uint8_t PINA,PINC,PORTA,PORTC,DDRA,DDRC,PORTL,PINL,DDRL,PORTB,PINB,DDRB,PORTG,PING,DDRG;
 extern uint8_t TCCR1A,TCCR1B,TIMSK1;
 extern uint16_t TCNT1,OCR1A;

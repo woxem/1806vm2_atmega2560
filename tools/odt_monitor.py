@@ -3,7 +3,12 @@ All addresses octal. CMP follows PDP-11 semantics: computes src - dst.
 """
 
 ROM_START = 0o165000
+ROM_END = 0o167776
 ROM_WORDS = 768
+RAM_WORDS = 3072
+RAM_END = 0o13776
+SLU_START = 0o177560
+SLU_END = 0o177566
 MAIN_START = 0o165200
 HALT_VECTOR = 0o165170
 
@@ -32,6 +37,7 @@ ADDR_PUTC = 0o167400
 ADDR_GETC = 0o167420
 ADDR_PRTOCT = 0o167600
 ADDR_BANNER = 0o167700
+ADDR_VALID_READ = 0o167522
 ADDR_HALT_ENTRY = 0o165040
 ADDR_HALT_SHOW = 0o165100
 
@@ -262,6 +268,24 @@ PLUS, CARET, AT = 0o53, 0o136, 0o100
 SPACE, QUESTION = 0o40, 0o77
 
 
+def validate_read_prog():
+    return [L('valid_read'),
+            I('CMP', 'R4', '#RAM_END'),
+            I('BLOS', 'valid_ok'),
+            I('CMP', 'R4', '#ROM_START'),
+            I('BLO', 'valid_invalid'),
+            I('CMP', 'R4', '#ROM_END'),
+            I('BLOS', 'valid_ok'),
+            I('CMP', 'R4', '#SLU_START'),
+            I('BLO', 'valid_invalid'),
+            I('CMP', 'R4', '#SLU_END'),
+            I('BLOS', 'valid_ok'),
+            L('valid_invalid'),
+            I('JMP', '@#err'),
+            L('valid_ok'),
+            I('RTS', 'PC')]
+
+
 def monitor_prog():
     p = []
     # ---------------- entry ----------------
@@ -457,6 +481,7 @@ def monitor_prog():
         L('have_addr'),
         L('show'),
         I('MOV', '@#ODT_CUR_ADDR', 'R4'),
+        I('JSR', 'PC', '@#valid_read'),
         I('MOV', '(R4)', 'R2'),
         I('TST', '@#ODT_IS_REG'),
         I('BEQ', 'show_save_last'),
@@ -507,6 +532,12 @@ def monitor_prog():
         I('TST', 'R3'),
         I('BEQ', 'save_done'),
         I('MOV', '@#ODT_CUR_ADDR', 'R4'),
+        I('JSR', 'PC', '@#valid_read'),
+        I('CMP', 'R4', '#ROM_START'),
+        I('BLO', 'save_write'),
+        I('CMP', 'R4', '#ROM_END'),
+        I('BLOS', 'err'),
+        L('save_write'),
         I('MOV', 'R2', '(R4)+'),
         I('MOV', '@#ODT_CUR_ADDR', 'R4'),
         I('TST', '@#ODT_IS_REG'),
@@ -575,6 +606,7 @@ def monitor_prog():
         I('MOV', '@#ODT_LAST_PTR', 'R4'),
         I('BR', 'indirect_have_ptr'),
         L('indirect_normal'),
+        I('JSR', 'PC', '@#valid_read'),
         I('MOV', '(R4)', 'R4'),
         L('indirect_have_ptr'),
         I('BIC', '#1', 'R4'),
@@ -682,6 +714,7 @@ def build():
         'getc_wait': (ADDR_GETC - ROM_START) // 2,
         'prtoct': (ADDR_PRTOCT - ROM_START) // 2,
         'banner': (ADDR_BANNER - ROM_START) // 2,
+        'valid_read': (ADDR_VALID_READ - ROM_START) // 2,
         'halt_entry': (ADDR_HALT_ENTRY - ROM_START) // 2,
         'halt_show': (ADDR_HALT_SHOW - ROM_START) // 2,
     }
@@ -720,6 +753,11 @@ def build():
         part = fix_branches(sub[start:end], addr)
         w, lb = assemble(part, fixed, base=addr)
         put(rom_sub, (addr - ROM_START) // 2, w)
+    valid_fixed = dict(fixed)
+    valid_fixed['err'] = labels['err']
+    valid_words, _ = assemble(fix_branches(validate_read_prog(), ADDR_VALID_READ),
+                              valid_fixed, base=ADDR_VALID_READ)
+    put(rom_sub, (ADDR_VALID_READ - ROM_START) // 2, valid_words)
     data = b'H1806VM2 ODT\r\n'
     words_b, _ = assemble([('bytes', data), ('word', 0)], fixed)
     put(rom_sub, (ADDR_BANNER - ROM_START) // 2, words_b)
@@ -733,7 +771,7 @@ def build():
 
 
 def init_memory():
-    ram = [0] * 2048
+    ram = [0] * RAM_WORDS
     def setw(addr, val):
         ram[addr >> 1] = val
     setw(0o0, MAIN_START); setw(0o2, 0o600)
