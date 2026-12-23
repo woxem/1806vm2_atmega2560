@@ -2,7 +2,7 @@ import odt_monitor as N
 from pdp11 import Machine
 
 
-def boot(keys=b'', steps=400000, sp=0, pc=0o165020, im=None):
+def boot(keys=b'', steps=400000, sp=0, pc=N.MAIN_START, im=None):
     rom, labels = N.build()
     m = Machine()
     m.load_image(0, N.init_memory() if im is None else im)

@@ -12,7 +12,7 @@ def boot(keys=b'', steps=400000):
     m.load_image(0, N.init_memory())
     m.load_image(N.ROM_START, rom)
     m.R[6] = 0
-    m.R[7] = 0o165020
+    m.R[7] = N.MAIN_START
     m.PSW = 0o600
     m.rx_queue.extend(keys)
     err = None
@@ -103,8 +103,16 @@ def check_rom_layout():
     assert len(rom) == 768
     assert N.ROM_START + 2 * len(rom) - 2 == 0o167776
     assert max(i for i, word in enumerate(rom) if word) < len(rom)
+    for addr in (0, 4, 0o10, N.HALT_VECTOR):
+        index = (addr - N.ROM_START) // 2 if addr >= N.ROM_START else addr // 2
+        assert rom[index] == N.MAIN_START, oct(addr)
+        assert rom[index + 1] == 0o600, oct(addr + 2)
     for addr in (N.ADDR_PUTC, N.ADDR_GETC, N.ADDR_PRTOCT, N.ADDR_BANNER):
         assert rom[(addr - N.ROM_START) // 2] != 0, oct(addr)
+    ram = N.init_memory()
+    for addr in (0, 4, 0o10, 0o170):
+        assert ram[addr // 2] == N.MAIN_START, oct(addr)
+        assert ram[(addr + 2) // 2] == 0o600, oct(addr + 2)
 
 
 def main():

@@ -79,7 +79,7 @@ int main(void) {
   address_phase(0);
   PING = _DOUT_N;
   cpu_tick();
-  CHECK(uP_DATA == 0165020);
+  CHECK(uP_DATA == 0165200);
 
   puts("bus host tests: OK");
   return 0;

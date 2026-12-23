@@ -8,7 +8,7 @@ def boot(keys=b'', sp=0, cpc=0, cps=0):
     m.load_image(0, N.init_memory())
     m.load_image(N.ROM_START, rom)
     m.R[6] = sp
-    m.R[7] = 0o165020
+    m.R[7] = N.MAIN_START
     m.PSW = 0o600
     m.cpc = cpc
     m.cpsw = cps

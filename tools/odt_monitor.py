@@ -4,6 +4,8 @@ All addresses octal. CMP follows PDP-11 semantics: computes src - dst.
 
 ROM_START = 0o165000
 ROM_WORDS = 768
+MAIN_START = 0o165200
+HALT_VECTOR = 0o165170
 
 # monitor variables in RAM
 ODT_R0 = 0o7700
@@ -25,10 +27,10 @@ CONST = dict(globals())
 CONST.update({k: v for k, v in list(globals().items()) if k.startswith('ODT_')})
 
 # fixed subroutine locations (word indices from ROM_START)
-ADDR_PUTC = 0o167200
-ADDR_GETC = 0o167300
-ADDR_PRTOCT = 0o167500
-ADDR_BANNER = 0o167600
+ADDR_PUTC = 0o167400
+ADDR_GETC = 0o167420
+ADDR_PRTOCT = 0o167600
+ADDR_BANNER = 0o167700
 
 REGN = {'R0': 0, 'R1': 1, 'R2': 2, 'R3': 3, 'R4': 4, 'R5': 5, 'SP': 6, 'PC': 7}
 
@@ -654,33 +656,36 @@ def build():
         'prtoct': (ADDR_PRTOCT - ROM_START) // 2,
         'banner': (ADDR_BANNER - ROM_START) // 2,
     }
-    main = fix_branches(monitor_prog(), 0o165020)
-    words, labels = assemble(main, fixed, base=0o165020)
-    assert (0o165020 - ROM_START) // 2 + len(words) <= fixed['putc'], \
-        'main monitor overlaps PUTC: %d words' % len(words)
+    main = fix_branches(monitor_prog(), MAIN_START)
+    words, labels = assemble(main, fixed, base=MAIN_START)
     rom = [0] * ROM_WORDS
-    base = (0o165020 - ROM_START) // 2
-    rom[0] = 0o165020; rom[1] = 0o600
-    rom[2] = 0o165020; rom[3] = 0o600
-    rom[4] = 0o165020; rom[5] = 0o600
-    rom[base:base + len(words)] = words
+    layout = []
+
+    def put(dst, index, values):
+        assert index >= 0 and index + len(values) <= len(dst), 'ROM section outside image'
+        layout.append((index, index + len(values)))
+        dst[index:index + len(values)] = values
+
+    base = (MAIN_START - ROM_START) // 2
+    put(rom, 0, [MAIN_START, 0o600, MAIN_START, 0o600, MAIN_START, 0o600])
+    halt = (HALT_VECTOR - ROM_START) // 2
+    put(rom, halt, [MAIN_START, 0o600])
+    put(rom, base, words)
     sub = subroutines()
     rom_sub = [0] * ROM_WORDS
     for name, addr in [('putc', ADDR_PUTC), ('getc', ADDR_GETC), ('prtoct', ADDR_PRTOCT)]:
         start = next(i for i, st in enumerate(sub) if st[0] == 'label' and st[1] == name)
-        # find end: next fixed label or end of list
         ends = [i for i, st in enumerate(sub) if st[0] == 'label' and st[1] in ('getc', 'prtoct') and i > start]
         end = min(ends) if ends else len(sub)
         part = fix_branches(sub[start:end], addr)
         w, lb = assemble(part, fixed, base=addr)
-        idx = (addr - ROM_START) // 2
-        assert idx + len(w) <= ROM_WORDS
-        rom_sub[idx:idx + len(w)] = w
-    # banner data
+        put(rom_sub, (addr - ROM_START) // 2, w)
     data = b'H1806VM2 ODT\r\n'
-    idx = (ADDR_BANNER - ROM_START) // 2
     words_b, _ = assemble([('bytes', data), ('word', 0)], fixed)
-    rom_sub[idx:idx + len(words_b)] = words_b
+    put(rom_sub, (ADDR_BANNER - ROM_START) // 2, words_b)
+    ordered = sorted(layout)
+    for previous, current in zip(ordered, ordered[1:]):
+        assert previous[1] <= current[0], 'ROM section overlap: %r and %r' % (previous, current)
     for i, w in enumerate(rom_sub):
         if w:
             rom[i] = w
@@ -691,9 +696,10 @@ def init_memory():
     ram = [0] * 2048
     def setw(addr, val):
         ram[addr >> 1] = val
-    setw(0o0, 0o165020); setw(0o2, 0o600)
-    setw(0o4, 0o165020); setw(0o6, 0o600)
-    setw(0o10, 0o165020); setw(0o12, 0o600)
+    setw(0o0, MAIN_START); setw(0o2, 0o600)
+    setw(0o4, MAIN_START); setw(0o6, 0o600)
+    setw(0o10, MAIN_START); setw(0o12, 0o600)
+    setw(0o170, MAIN_START); setw(0o172, 0o600)
     # test program at 001000: print '!' and HALT
     setw(0o1000, 0o105737); setw(0o1002, 0o177564)
     setw(0o1004, 0o100375)
@@ -713,7 +719,7 @@ if __name__ == '__main__':
     m.load_image(0, init_memory())
     m.load_image(ROM_START, rom)
     m.R[6] = 0
-    m.R[7] = 0o165020
+    m.R[7] = MAIN_START
     m.PSW = 0o600
     m.run(200000)
     print('OUTPUT:', bytes(m.tx_buffer), 'halted', m.halted)
