@@ -68,6 +68,16 @@ def disasm_one(m, addr):
         return 'WAIT', pc
     if w == 2:
         return 'RTI', pc
+    if w == 0o22:
+        return 'RCPC', pc
+    if w == 0o24:
+        return 'RCPS', pc
+    if w == 0o32:
+        return 'WCPC', pc
+    if w == 0o34:
+        return 'WCPS', pc
+    if w == 0o12:
+        return 'GO', pc
     if 0x40 <= w <= 0x7F:
         d, pc = operand(m, w & 0x3F, pc)
         return 'JMP %s' % d, pc

@@ -8,6 +8,8 @@ Python 3, внешних зависимостей нет. Запуск из эт
     python3 test_opcodes.py      # независимые коды ветвлений и правила CMP
     python3 test_original.py     # исходный монитор: воспроизведение багов
     python3 test_layout.py       # исходный монитор с исправленным только layout ROM
+    python3 test_vm2.py          # CPC/CPS, GO и правила H бита при RTI
+    python3 test_bus.py          # host-тест bus FSM (требуется g++)
 
 ## Файлы
 
@@ -24,6 +26,9 @@ Python 3, внешних зависимостей нет. Запуск из эт
 - `test_original.py`, `test_layout.py` — воспроизведение исходных багов
   (второй вариант — с исправленным только перекрытием секций ROM, чтобы отделить
   ошибки раскладки от ошибок логики).
+- `test_vm2.py` — проверки `RCPC`/`RCPS`, `WCPC`/`WCPS`/`GO` и правила VM2 для H бита при `RTI`.
+- `bus_host_test.cpp`, `test_bus.py`, `host/Arduino.h` — host-сборка настоящего `cpu_tick()`
+  и регрессии адреса `0`, плавающей шины, чтения и записи.
 
 Образ ROM в `RetroShield.ino` сгенерирован `odt_monitor.py` и дополнительно сверен
 байт-в-байт с независимой C++-реализацией того же ассемблера.
@@ -32,3 +37,5 @@ Python 3, внешних зависимостей нет. Запуск из эт
 
 - [DEC reference card](http://bitsavers.informatik.uni-stuttgart.de/pdf/westernPeripherals/Western-Peripherals_DC_230_TC_130_Reference_Card.pdf) — коды условных ветвлений PDP-11.
 - [LSI-11 ODT/Console microcode](https://github.com/1801BM1/cpu11/blob/master/lsi/rom/doc/odt.md) — описание команд LSI-11 ODT из Processor Handbook: закрытие PSW, переходы за границы регистров и ответ `?` на недопустимые символы.
+- [K1801VM2 emulator core](https://github.com/pdaxrom/k1801vm1/blob/master/core/core.c) — коды `START/WCPC/WCPS` и правило сохранения H при `RTI`.
+- [Original RetroShield bus loop](https://github.com/jaquinn/RetroShield-KR1801VM2/blob/master/Arduino/KR1801VM2.ino) — фаза `CLCI` и захват адреса в адресной фазе.

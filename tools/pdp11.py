@@ -13,6 +13,8 @@ class Machine:
         self.tx_buffer = []     # CPU -> terminal bytes
         self.R = [0] * 8
         self.PSW = 0o600
+        self.cpc = 0
+        self.cpsw = 0
         self.halted = False
         self.trace = False
 
@@ -317,9 +319,30 @@ class Machine:
             return
         if w == 0x0001:                     # WAIT
             return
+        if w == 0o22:                       # RCPC (1801VM2)
+            self.R[0] = self.cpc
+            return
+        if w == 0o24:                       # RCPS (1801VM2)
+            self.R[0] = self.cpsw
+            return
+        if w == 0o32:                       # WCPC (1801VM2)
+            self.cpc = self.R[0]
+            return
+        if w == 0o34:                       # WCPS (1801VM2)
+            self.cpsw = self.R[0] & 0x1FF
+            return
+        if w == 0o12:                       # GO (1801VM2): CPC/CPS -> PC/PSW
+            self.R[7] = self.cpc
+            self.PSW = self.cpsw
+            self.halted = False
+            return
         if w == 0x0002:                     # RTI
+            old_h = self.PSW & 0o400
             self.R[7] = self.pop()
-            self.PSW = self.pop()
+            new_psw = self.pop()
+            if self.R[7] < 0o160000:
+                new_psw = (new_psw & ~0o400) | old_h
+            self.PSW = new_psw
             return
         if 0x40 <= w <= 0x7F:               # JMP
             kind, val = self.ea((w >> 3) & 7, w & 7)

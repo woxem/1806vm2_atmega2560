@@ -40,6 +40,7 @@ SGL = {'CLR': 0x0A00, 'COM': 0x0A40, 'INC': 0x0A80, 'DEC': 0x0AC0,
 BRANCH = {'BR': 0x01, 'BNE': 0x02, 'BEQ': 0x03, 'BPL': 0x80, 'BMI': 0x81,
           'BHI': 0x82, 'BLOS': 0x83, 'BVC': 0x84, 'BVS': 0x85,
           'BHIS': 0x86, 'BLO': 0x87}
+SPECIAL = {'RCPC': 0o22, 'RCPS': 0o24, 'WCPC': 0o32, 'WCPS': 0o34, 'GO': 0o12}
 
 
 def value(tok, labels):
@@ -102,7 +103,7 @@ def size_of(st):
         return 1
     if m in BRANCH:
         return 1
-    if m in ('RTI', 'HALT', 'NOP'):
+    if m in ('RTI', 'HALT', 'NOP') or m in SPECIAL:
         return 1
     raise ValueError('unknown mnemonic %r' % m)
 
@@ -167,6 +168,9 @@ def assemble(prog, fixed_labels=None, base=ROM_START):
                 addr += 2
         elif m == 'RTS':
             out.append(0x80 | REGN[ops[0]])
+            addr += 2
+        elif m in SPECIAL:
+            out.append(SPECIAL[m])
             addr += 2
         elif m == 'RTI':
             out.append(2)
@@ -261,6 +265,10 @@ def monitor_prog():
                  ('R3', 'ODT_R3'), ('R4', 'ODT_R4'), ('R5', 'ODT_R5')]:
         p += [I('MOV', r, '@#' + v)]
     p += [
+        I('RCPC'),
+        I('MOV', 'R0', '@#ODT_PC'),
+        I('RCPS'),
+        I('MOV', 'R0', '@#ODT_PSW'),
         I('MOV', 'SP', 'R0'),
         I('BIT', '#1', 'R0'),
         I('BNE', 'use_default'),
@@ -268,8 +276,6 @@ def monitor_prog():
         I('BLO', 'use_default'),
         I('CMP', 'R0', '#0o7674'),
         I('BHI', 'use_default'),
-        I('MOV', '(SP)+', '@#ODT_PC'),
-        I('MOV', '(SP)+', '@#ODT_PSW'),
         I('MOV', 'SP', '@#ODT_SP'),
         I('BR', 'have_ctx'),
         L('use_default'),
@@ -416,17 +422,18 @@ def monitor_prog():
         L('sp_default'),
         I('MOV', '#0o776', 'SP'),
         L('sp_done'),
+        I('MOV', '@#ODT_PC', 'R0'),
+        I('WCPC'),
         I('MOV', '@#ODT_PSW', 'R0'),
         I('BIC', '#0o400', 'R0'),
-        I('MOV', 'R0', '-(SP)'),
-        I('MOV', '@#ODT_PC', '-(SP)'),
+        I('WCPS'),
         I('MOV', '@#ODT_R0', 'R0'),
         I('MOV', '@#ODT_R1', 'R1'),
         I('MOV', '@#ODT_R2', 'R2'),
         I('MOV', '@#ODT_R3', 'R3'),
         I('MOV', '@#ODT_R4', 'R4'),
         I('MOV', '@#ODT_R5', 'R5'),
-        I('RTI'),
+        I('GO'),
         # ---------------- open cell / register ----------------
         L('open'),
         I('CMP', 'R3', '#2'),
