@@ -3,17 +3,23 @@
 Python 3, внешних зависимостей нет. Запуск из этой папки:
 
     cd tools
-    python3 test_odt.py        # 27 сценариев переписанного ODT-монитора
-    python3 test_original.py   # исходный монитор: воспроизведение багов
-    python3 test_layout.py     # исходный монитор с исправленным только layout ROM
+    python3 test_odt.py          # 27 базовых сценариев переписанного ODT-монитора
+    python3 test_regressions.py  # PSW, навигация, ошибки ввода, LF, @ и layout ROM
+    python3 test_opcodes.py      # независимые коды ветвлений и правила CMP
+    python3 test_original.py     # исходный монитор: воспроизведение багов
+    python3 test_layout.py       # исходный монитор с исправленным только layout ROM
 
 ## Файлы
 
 - `pdp11.py` — эмулятор процессора PDP-11 (набора команд достаточно для ODT) и модель консоли DL11.
-- `disasm.py` — дизассemblер PDP-11, использовался для разбора листингов ROM.
+- `disasm.py` — дизассемблер PDP-11, использовался для разбора листингов ROM.
 - `odt_monitor.py` — мини-ассемблер PDP-11 и переписанный ODT-монитор;
   именно его генерация даёт образ ROM, вшитый в `../RetroShield.ino`.
-- `test_odt.py` — сценарии проверок переписанного монитора.
+- `test_odt.py` — базовые сценарии проверок переписанного монитора.
+- `test_regressions.py` — assertions для PSW, переходов за R0/R7, `@` из PSW,
+  недопустимых символов, подавления только первого LF и размера ROM.
+- `test_opcodes.py` — независимые проверки octal-кодов `BVS=102400`,
+  `BHIS/BCC=103000`, `BLO/BCS=103400`, работы флагов и `CMP = src - dst`.
 - `odt_original.py` — точный порт оригинального `build_odt_rom()`/`init_memory()` на Python.
 - `test_original.py`, `test_layout.py` — воспроизведение исходных багов
   (второй вариант — с исправленным только перекрытием секций ROM, чтобы отделить
@@ -21,3 +27,8 @@ Python 3, внешних зависимостей нет. Запуск из эт
 
 Образ ROM в `RetroShield.ino` сгенерирован `odt_monitor.py` и дополнительно сверен
 байт-в-байт с независимой C++-реализацией того же ассемблера.
+
+## Источники проверок
+
+- [DEC reference card](http://bitsavers.informatik.uni-stuttgart.de/pdf/westernPeripherals/Western-Peripherals_DC_230_TC_130_Reference_Card.pdf) — коды условных ветвлений PDP-11.
+- [LSI-11 ODT/Console microcode](https://github.com/1801BM1/cpu11/blob/master/lsi/rom/doc/odt.md) — описание команд LSI-11 ODT из Processor Handbook: закрытие PSW, переходы за границы регистров и ответ `?` на недопустимые символы.
