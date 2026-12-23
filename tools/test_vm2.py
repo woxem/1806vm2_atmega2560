@@ -51,9 +51,7 @@ def check_halt_entry():
     m.cpsw = 0o600
     m.run(20000)
     out = bytes(m.tx_buffer)
-    assert b'000402' in out, out
-    assert b'H1806VM2 ODT' not in out, out
-    assert bytes([12]) not in out, out
+    assert out == b'\r\n000402\r\n@', out
     assert m.read_word(N.ODT_PC) == 0o402
     assert m.read_word(N.ODT_ENTRY_FLAG) == 0
 

@@ -672,8 +672,6 @@ def halt_handler_prog():
             I('MOV', '#13', 'R0'), I('JSR', 'PC', '@#putc'),
             I('MOV', '#0o12', 'R0'), I('JSR', 'PC', '@#putc'),
             I('MOV', '@#ODT_PC', 'R2'), I('JSR', 'PC', '@#prtoct'),
-            I('MOV', '#13', 'R0'), I('JSR', 'PC', '@#putc'),
-            I('MOV', '#0o12', 'R0'), I('JSR', 'PC', '@#putc'),
             I('JMP', '@#prompt')]
 
 
