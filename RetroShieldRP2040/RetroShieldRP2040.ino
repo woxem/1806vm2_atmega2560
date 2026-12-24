@@ -13,11 +13,12 @@
 #include "hardware/structs/sio.h"
 #include "hardware/structs/padsbank0.h"
 #include "hardware/irq.h"
+#include "odt_rom.h"
 
 // ============================================================================
 // 1. КОНФИГУРАЦИЯ БАНКОВ ОЗУ (по 4К слов / 8 КБ на банк)
 // ============================================================================
-#define RAM_BANK_0 0 // 000000..017777_8 (0x0000..0x1FFF)
+#define RAM_BANK_0 1 // 000000..017777_8 (0x0000..0x1FFF)
 #define RAM_BANK_1 1 // 020000..037777_8 (0x2000..0x3FFF)
 #define RAM_BANK_2 0 // 040000..057777_8 (0x4000..0x5FFF)
 #define RAM_BANK_3 0 // 060000..077777_8 (0x6000..0x7FFF)
@@ -197,6 +198,7 @@ static const struct pio_program qbus_pio_program = {
 .instructions = qbus_pio_instructions,
 .length = QBUS_PIO_LEN,
 .origin = -1,
+.pio_version = 0,
 };
 // ============================================================================
 // 9. ИНИЦИАЛИЗАЦИЯ GPIO И PIO0 SM0
@@ -379,6 +381,24 @@ break;
 (void)addr;
 #endif
 }
+static void init_odt_memory() {
+ram_raw[0000000 >> 1] = ODT_MAIN_START;
+ram_raw[0000002 >> 1] = 0000600;
+ram_raw[0000004 >> 1] = ODT_MAIN_START;
+ram_raw[0000006 >> 1] = 0000600;
+ram_raw[0000010 >> 1] = ODT_MAIN_START;
+ram_raw[0000012 >> 1] = 0000600;
+ram_raw[0000170 >> 1] = ODT_HALT_ENTRY;
+ram_raw[0000172 >> 1] = 0000600;
+ram_raw[0001000 >> 1] = 0105737;
+ram_raw[0001002 >> 1] = 0177564;
+ram_raw[0001004 >> 1] = 0100375;
+ram_raw[0001006 >> 1] = 0112737;
+ram_raw[0001010 >> 1] = 0000041;
+ram_raw[0001012 >> 1] = 0177566;
+ram_raw[0001014 >> 1] = 0000000;
+}
+
 // ============================================================================
 // 11. ОСНОВНОЙ ЦИКЛ ОБСЛУЖИВАНИЯ ШИНЫ НА CORE1 (SRAM4 / __scratch_x)
 // ============================================================================
@@ -418,19 +438,21 @@ addr = (*pio_rxf0) & 0xFFFFu;
 if (__builtin_expect((sio->gpio_in & sia_mask) != SIA_ACTIVE, 0)) {
 continue;
 }
-// 1. ПРИОРИТЕТНАЯ ДЕШИФРАЦИЯ ОЗУ
-if (__builtin_expect(lut[addr >> 12] != 0, 1)) {
+// 1. ПРИОРИТЕТНАЯ ДЕШИФРАЦИЯ ОЗУ И ODT ROM
+const bool rom_cycle = (addr >= ODT_ROM_START && addr <= ODT_ROM_END);
+if (__builtin_expect((lut[addr >> 12] != 0) || rom_cycle, 1)) {
 #if USE_BBS7_QUAL
 if ((sio->gpio_in & MASK_BBS7) == 0) {
 continue;
 }
 #endif
-const uint32_t word_idx = addr >> 1;
-// Предзагрузка слова из ОЗУ в gpio_out в паузе между СИА и ВВОД
+uint16_t *const memory = rom_cycle ? odt_rom : ram;
+const uint32_t word_idx = rom_cycle ? ((addr - ODT_ROM_START) >> 1) : (addr >> 1);
+// Предзагрузка слова из памяти в gpio_out в паузе между СИА и ВВОД
 #if INVERT_SIP
-sio->gpio_out = (static_cast<uint32_t>(ram[word_idx]) << PIN_AD_BASE);
+sio->gpio_out = (static_cast<uint32_t>(memory[word_idx]) << PIN_AD_BASE);
 #else
-sio->gpio_out = (static_cast<uint32_t>(ram[word_idx]) << PIN_AD_BASE) | sip_mask;
+sio->gpio_out = (static_cast<uint32_t>(memory[word_idx]) << PIN_AD_BASE) | sip_mask;
 #endif
 while (true) {
 const uint32_t pins = sio->gpio_in;
@@ -468,6 +490,9 @@ sio->gpio_oe_clr = ad_mask;
 }
 // --- ВЕТКА ЗАПИСИ (ВЫВОД / BDOUT) ---
 else if ((pins & vyvod_mask) == VYVOD_ACTIVE) {
+if (rom_cycle) {
+break;
+}
 #if VYVOD_GLITCH_FILTER_PASSES > 0
 bool valid_vyvod = true;
 for (uint32_t f = 0; f < VYVOD_GLITCH_FILTER_PASSES; ++f) {
@@ -543,6 +568,7 @@ uint32_t *p = reinterpret_cast<uint32_t *>(&ram[page << 11]);
 for (uint32_t i = 0; i < 1024; ++i) p[i] = 0;
 }
 }
+init_odt_memory();
 #if DLV11_ENABLED
 dlv_rcsr_ie = 0;
 dlv_xcsr_ie = 0;
@@ -559,6 +585,7 @@ while ((sio->gpio_in & MASK_SBR) == 0) tight_loop_contents();
 // ============================================================================
 void setup() {
 memset(ram_raw, 0, sizeof(ram_raw));
+init_odt_memory();
 #if DLV11_ENABLED && DLV11_USE_HW_UART0
 Serial1.setTX(PIN_UART0_TX);
 Serial1.setRX(PIN_UART0_RX);
